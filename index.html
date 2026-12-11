@@ -90,7 +90,7 @@ bg.src = placeholder();
 const MOVE = { beton: -40, kantong_biru: -40 };   // keeps every hazard at least ~0.4 s of tap window, kerbs included
 const SEGS = L.segs.map(s => [s[0], s[1], s[2] + SHIFT]);
 const OBS = L.obs.map(o => { const d = MOVE[o.t] || 0; return { ...o, x: o.x + d, y: o.y + SHIFT, hb: [o.hb[0] + d, o.hb[1] + SHIFT, o.hb[2] + d, o.hb[3] + SHIFT] }; });
-const STEP = ['TROTOAR TIDAK RATA!', 'TINGGINYA BEDA-BEDA, BAHAYA BAGI LANSIA DAN PENGGUNA KURSI RODA.'];
+const STEP = ['TROTOAR TIDAK RATA!', 'TINGGINYA BEDA-BEDA, BAHAYA BAGI LANSIA DAN PENGGUNA KURSI RODA.', 'TIDAK RATA'];
 const GAPS = [], WALLS = [];
 SEGS.forEach((s, i) => { const p = SEGS[i - 1]; if (!p) return; if (s[0] > p[1]) GAPS.push({ x0: p[1], x1: s[0], top: Math.max(p[2], s[2]) }); else if (s[2] < p[2] - 3) WALLS.push({ x: s[0], top: s[2] }); });
 const KERB = new Set(WALLS.map(w => w.x));
@@ -144,7 +144,7 @@ function glyphs(s, col) {
 }
 function text(s, x, y, col, al, k = 1, outline = true) {
   const w = tw(s) * k, dx = Math.round(al === 'c' ? x - w / 2 : al === 'r' ? x - w : x);
-  if (outline) { const o = glyphs(s, '#1b1626'); for (const [a, b] of [[-1,0],[1,0],[0,-1],[0,1],[1,1]]) ctx.drawImage(o, dx + a, y + b, w, 5 * k); }
+  if (outline) { const o = glyphs(s, '#1b1626'); for (const [a, b] of [[-1,0],[1,0],[0,-1],[0,1],[1,1]]) ctx.drawImage(o, dx + a * k, y + b * k, w, 5 * k); }   // the rim grows with the letters
   ctx.drawImage(glyphs(s, col), dx, y, w, 5 * k);
 }
 function wrap(s, max) { const out = []; let cur = ''; for (const w of s.split(' ')) { const t = cur ? cur + ' ' + w : w; if (tw(t) > max && cur) { out.push(cur); cur = w; } else cur = t; } if (cur) out.push(cur); return out; }
@@ -237,14 +237,14 @@ function reset(mode) {
   S = { mode, t: 0, px: 40, py: SEGS[0][2], vy: 0, ground: true, lastG: 0, buf: -9, lives: 3, inv: 0, speed: V0, slow: 0, land: 0, anim: 0, camX: 0, bumpT: 0, fi: -1, falling: false, splashed: false,
     passed: 0, toast: null, parts: [], seg: 0, warned: false, infoSeen: new Set(), shake: 0, endT: 0,
     obs: OBS.map(o => ({ ...o, hit: false, pass: false, wet: false })), gaps: GAPS.map(g => ({ ...g, pass: false, fail: false })), walls: WALLS.map(w => ({ ...w, pass: false, fail: false })) };
-  if (mode === 'play') toast([face.ready ? 'BUKA MULUT = LOMPAT' : 'KETUK LAYAR = LOMPAT', 'ANTAR RAKA SAMPAI KE HALTE. HINDARI LUBANG DAN RINTANGAN.'], 'tip');
+  if (mode === 'play') toast(['AYO JALAN!', (face.ready ? 'BUKA MULUT' : 'KETUK LAYAR') + ' UNTUK LOMPAT. ANTAR RAKA SAMPAI KE HALTE.', 'AYO JALAN'], 'tip');
 }
 function wrapEven(s, max) {   // same number of lines as a plain wrap, but evenly filled: no one-word orphan
   const n = wrap(s, max).length; let lo = 0, hi = max;
   while (lo < hi) { const mid = (lo + hi) >> 1; if (wrap(s, mid).length <= n) hi = mid; else lo = mid + 1; }
   return wrap(s, lo);
 }
-function toast(m, kind) { if (S.mode === 'play') S.toast = { title: m[0], lines: wrapEven(m[1], 152).slice(0, 3), t: 2.6, kind }; }
+function toast(m, kind) { if (S.mode === 'play') S.toast = { tag: (m[2] || m[0]).replace(/!+$/, '') + '!', lines: wrapEven(m[1], 160).slice(0, 2), t: 2.6, kind }; }
 const groundAt = x => { let g = Infinity; for (const s of SEGS) if (x + 4 > s[0] && x - 4 < s[1]) g = Math.min(g, s[2]); return g; };
 function burst(x, y, n, cols, sp = 40, up = 60) { for (let i = 0; i < n; i++) S.parts.push({ x, y, vx: (Math.random() * 2 - 1) * sp, vy: -Math.random() * up, t: .5 + Math.random() * .4, c: cols[i % cols.length] }); }
 function cleared() { S.passed++; if (S.mode === 'play') { sfx('pass'); burst(S.px, S.py - 40, 6, ['#f6d47c', '#ffffff'], 26, 40); } }
@@ -304,7 +304,7 @@ function update(dt) {
   let nx = S.px + vx * dt, kerb = null;
   for (const s of SEGS) if (s[0] >= S.px + 4 - 1e-6 && s[0] <= nx + 4 && s[2] < S.py - 3) { nx = Math.min(nx, s[0] - 4); if (KERB.has(s[0])) kerb = s; }
   if (kerb) bump(kerb);   // the far side of a drain is only a wall: you still fall in
-  if (play && !S.warned) for (const w of S.walls) if (w.x > S.px && w.x - S.px < 44 && w.top < S.py - 3) { S.warned = true; toast(['AWAS, TROTOAR TINGGI!', 'LOMPAT NAIK SUPAYA TIDAK TERSANDUNG.'], 'info'); sfx('info'); break; }
+  if (play && !S.warned) for (const w of S.walls) if (w.x > S.px && w.x - S.px < 44 && w.top < S.py - 3) { S.warned = true; toast(['AWAS, TROTOAR TINGGI!', 'LOMPAT NAIK SUPAYA TIDAK TERSANDUNG.', 'AWAS TINGGI'], 'info'); sfx('info'); break; }
   S.px = nx; S.anim += dt;
   if (S.ground && play) {   // footsteps
     const fi = Math.floor(S.anim * S.speed / (vx >= 70 ? 6 : 5)) % 6;
@@ -368,7 +368,38 @@ function drawPlayer(cam) {
   else { const run = S.speed * (S.slow > 0 ? .55 : 1) >= 70; n = (run ? 'lari' : 'jalan') + Math.floor(S.anim * S.speed / (run ? 6 : 5)) % 6; }
   spr(n, S.px - cam - L.ax, S.py - L.base + dy);
 }
-let SKY = null;
+let SKY = null, DECOR = null;
+const RING = {};
+function prepare() {   // once the pictures are decoded
+  solidSky();
+  const tint = (im, col) => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; };
+  DECOR = tint(IM.decor, 'rgba(214,224,238,.34)');   // the city steps back a little...
+  SKY = tint(SKY, 'rgba(214,224,238,.3)');
+  for (const t of new Set(OBS.map(o => o.t))) {     // ...and every obstacle gets a white rim, so the two never melt together
+    const r = R[t], s = document.createElement('canvas'); s.width = r[2]; s.height = r[3];
+    const sx = s.getContext('2d'); sx.drawImage(IM.atlas, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#ffffff'; sx.fillRect(0, 0, r[2], r[3]);
+    const c = document.createElement('canvas'); c.width = r[2] + 2; c.height = r[3] + 2; const x = c.getContext('2d');
+    for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2], [0, 0], [2, 0], [0, 2], [2, 2]]) x.drawImage(s, dx, dy);
+    x.drawImage(IM.atlas, r[0], r[1], r[2], r[3], 1, 1, r[2], r[3]);
+    RING[t] = c;
+  }
+}
+function ahead(cx) {   // hazards on screen that are still to come
+  const out = [];
+  for (const o of S.obs) if (!o.pass && !o.hit && !o.wet && o.hb[2] > S.px - 4 && o.x < cx + SW) out.push([(o.hb[0] + o.hb[2]) / 2, o.y - 2, false]);
+  for (const q of S.gaps) if (!q.pass && q.x1 > S.px - 4 && q.x0 < cx + SW) out.push([(q.x0 + q.x1) / 2, q.top - 4, false]);
+  for (const w of S.walls) if (!w.pass && w.x > S.px - 4 && w.x < cx + SW) out.push([w.x + 6, w.top - 4, true]);
+  return out;
+}
+function sign(x, yb, up) {   // small red sign over a hazard: "!" for something in the way, an arrow for a step up
+  const X = Math.round(x) - 6, Y = Math.round(yb) - 14 + (RM ? 0 : Math.round(Math.sin(S.t * 6 + x * .05)));
+  ctx.fillStyle = '#1b1626'; ctx.fillRect(X + 1, Y, 10, 12); ctx.fillRect(X, Y + 1, 12, 10); ctx.fillRect(X + 5, Y + 12, 2, 2);
+  ctx.fillStyle = '#e23446'; ctx.fillRect(X + 1, Y + 1, 10, 10);
+  ctx.fillStyle = '#ff7882'; ctx.fillRect(X + 2, Y + 2, 8, 1);
+  ctx.fillStyle = '#ffffff';
+  if (up) { ctx.fillRect(X + 5, Y + 3, 2, 1); ctx.fillRect(X + 4, Y + 4, 4, 1); ctx.fillRect(X + 3, Y + 5, 6, 1); ctx.fillRect(X + 5, Y + 6, 2, 3); }
+  else { ctx.fillRect(X + 5, Y + 3, 2, 4); ctx.fillRect(X + 5, Y + 8, 2, 2); }
+}
 function solidSky() {   // the designed skyline, made solid so the camera never shows through the city
   const c = document.createElement('canvas'); c.width = IM.sky.width; c.height = IM.sky.height;
   const x = c.getContext('2d'); x.drawImage(IM.sky, 0, 0);
@@ -409,43 +440,48 @@ function hud() {   // one slim bar at the very top: lives, distance to the bus s
   ctx.fillStyle = '#e2443a'; ctx.fillRect(fx + 1, 6, 5, 3);
   if (face.ready) faceIcon(SW - 23, 5);
 }
-function faceIcon(x, y) {   // grey ? = no face, white = face seen, green = mouth open
+function faceIcon(x, y, demo) {   // grey ? = no face, white = face seen, green = mouth open (demo: always the open mouth)
+  const seen = demo || face.seen, open = demo || face.open;
   ctx.fillStyle = '#1b1626'; ctx.fillRect(x, y - 1, 15, 15); ctx.fillRect(x - 1, y, 17, 13);
-  ctx.fillStyle = !face.seen ? '#8a8494' : face.open ? '#8ee07a' : '#f4f1ea'; ctx.fillRect(x + 1, y, 13, 13); ctx.fillRect(x, y + 1, 15, 11);
+  ctx.fillStyle = !seen ? '#8a8494' : open ? '#8ee07a' : '#f4f1ea'; ctx.fillRect(x + 1, y, 13, 13); ctx.fillRect(x, y + 1, 15, 11);
   ctx.fillStyle = '#1b1626';
-  if (!face.seen) { ctx.drawImage(glyphs('?', '#1b1626'), x + 6, y + 4); return; }
+  if (!seen) { ctx.drawImage(glyphs('?', '#1b1626'), x + 6, y + 4); return; }
   ctx.fillRect(x + 4, y + 3, 2, 2); ctx.fillRect(x + 9, y + 3, 2, 2);
-  if (face.open) ctx.fillRect(x + 5, y + 7, 5, 4); else ctx.fillRect(x + 5, y + 9, 5, 1);
+  if (open) ctx.fillRect(x + 5, y + 7, 5, 4); else ctx.fillRect(x + 5, y + 9, 5, 1);
+}
+const KIND = { hit: ['#e23446', '#ff7882', '#961c2c'], info: ['#f08a24', '#ffc070', '#a5530f'], tip: ['#3a72d0', '#8ab4ff', '#22488c'], win: ['#2fa358', '#7be39b', '#1b6b38'], dark: ['#2b2340', '#4a3f63', '#17121f'] };
+function badge(label, cx, y, kind, icon) {   // built like the MULAI button: dark rim, colour face, light top line, deeper bottom edge, white pixel letters
+  const [face, lite, edge] = KIND[kind], lw = tw(label) * 2, w = lw + 14 + (icon ? 21 : 0), x = Math.round(cx - w / 2);
+  ctx.fillStyle = '#1b1626'; ctx.fillRect(x + 1, y, w - 2, 20); ctx.fillRect(x, y + 1, w, 18);
+  ctx.fillStyle = edge; ctx.fillRect(x + 1, y + 1, w - 2, 18);
+  ctx.fillStyle = face; ctx.fillRect(x + 1, y + 1, w - 2, 15);
+  ctx.fillStyle = lite; ctx.fillRect(x + 2, y + 2, w - 4, 1);
+  if (icon) icon(x + 8, y + 3);
+  ctx.drawImage(glyphs(label, '#ffffff'), x + 7 + (icon ? 21 : 0), y + 4, lw, 10);
 }
 function startScreen() {
   spr('banner', (SW - R.banner[2]) >> 1, 8);
-  const y = OY + 264;
-  panel(8, y, 164, 52, '#f4f1ea');
-  spr('mulai', (SW - R.mulai[2]) >> 1, y + 5);
-  const ask = camState === 'asking';
-  if (ask || RM || Math.floor(S.t * 2) % 2 === 0) text(ask ? 'IZINKAN KAMERA DULU' : 'KETUK UNTUK MULAI', 90, y + 34, '#ffffff', 'c', 1, false);
-  const hint = face.ready ? 'LALU BUKA MULUT UNTUK LOMPAT' : camState === 'denied' ? 'KAMERA DIBLOKIR, KETUK UNTUK LOMPAT' : (camState === 'on' && !face.err) ? 'MENYIAPKAN DETEKSI WAJAH...' : 'KETUK LAYAR UNTUK LOMPAT';
-  text(hint, 90, y + 42, '#b8b0c4', 'c', 1, false);
+  const y = OY + 265;   // the MULAI button and one hint, centred in the ground band
+  spr('mulai', (SW - R.mulai[2]) >> 1, y);
+  if (face.ready) badge('= LOMPAT', 90, y + 30, 'dark', (x, yy) => faceIcon(x, yy, true));
+  else badge(camState === 'asking' ? 'IZINKAN KAMERA' : camState === 'on' && !face.err ? 'MEMUAT WAJAH...' : 'KETUK = LOMPAT', 90, y + 30, 'dark');
 }
 function toastBox() {
-  const T = S.toast, n = T.lines.length, h = 18 + n * 7, age = 2.6 - T.t;
-  const y = OY + 316 - h + (RM || age > .15 ? 0 : Math.round((1 - age / .15) * 10));
-  const edge = T.kind === 'hit' ? '#e2443a' : T.kind === 'info' ? '#e6a826' : '#f4f1ea';
+  const T = S.toast, n = T.lines.length, h = 23 + n * 7 - 2, age = 2.6 - T.t;   // a word on a badge, one or two short lines under it
+  const y = OY + 315 - h + (RM || age > .12 ? 0 : Math.round((1 - age / .12) * 8));
   ctx.globalAlpha = Math.min(1, T.t / .25);
-  panel(8, y, 164, h, edge);
-  text(T.title, 14, y + 6, T.kind === 'hit' ? '#ff8a80' : T.kind === 'info' ? '#f6c453' : '#ffffff', 'l', 1, false);
-  T.lines.forEach((l, i) => text(l, 14, y + 14 + i * 7, '#e8e4dc', 'l', 1, false));
+  badge(T.tag, 90, y, T.kind);
+  T.lines.forEach((l, i) => text(l, 90, y + 23 + i * 7, '#ffffff', 'c'));
   ctx.globalAlpha = 1;
 }
 function endCard() {
   const win = S.mode === 'win', cx = Math.max(0, Math.min(L.W - SW, Math.round(S.camX)));
   let low = 0; for (const s of SEGS) if (s[1] > cx && s[0] < cx + SW) low = Math.max(low, s[2]);
-  const full = low <= 250, h = full ? 52 : 40, y = OY + 316 - h;   // a lower sidewalk on screen leaves less ground: shorter card
-  panel(8, y, 164, h, win ? '#e6a826' : '#e2443a');
-  text(win ? 'SAMPAI DI HALTE!' : 'NYAWA HABIS!', 90, y + 6, win ? '#f6c453' : '#ff8a80', 'c', 2);
-  text('LOLOS ' + S.passed + '/' + TOTAL + '    NYAWA ' + Math.max(0, S.lives), 90, y + 20, '#ffffff', 'c', 1, false);
-  if (full) text('TROTOAR LAYAK: RATA DAN BEBAS HAMBATAN', 90, y + 29, '#8ee07a', 'c', 1, false);
-  if (S.t - S.endT > .8 && (RM || Math.floor(S.t * 2) % 2 === 0)) text((face.ready ? 'BUKA MULUT ATAU KETUK' : 'KETUK') + ' UNTUK MAIN LAGI', 90, y + h - 12, '#ffffff', 'c', 1, false);
+  const full = low <= 250, y = OY + (full ? 265 : 280);   // a lower sidewalk on screen leaves less ground: no button then
+  badge(win ? 'SAMPAI DI HALTE!' : 'NYAWA HABIS!', 90, y, win ? 'win' : 'hit');
+  const score = 'LOLOS ' + S.passed + '/' + TOTAL, sw = tw(score) * 2, bw = full ? 10 + R.mulai[2] : 0, x = Math.round(90 - (sw + bw) / 2);
+  text(score, x, y + (full ? 32 : 24), '#ffffff', 'l', 2);
+  if (full && S.t - S.endT > .8) spr('mulai', x + sw + 10, y + 24);
 }
 function draw() {
   ctx.clearRect(0, 0, SW, SH);
@@ -455,9 +491,10 @@ function draw() {
   for (let x = -(Math.round(cx * .4) % 192); x < SW; x += 192) ctx.drawImage(SKY, x, 180 + SHIFT);
   ctx.fillStyle = '#7e92a8'; ctx.fillRect(0, 180 + SHIFT + 56, SW, 30);
   for (const q of S.gaps) pit(q, cx);
-  for (const b of CITY) { const r = SP[b.n]; if (b.x - cx < SW && b.x + r[2] - cx > 0) ctx.drawImage(IM.decor, r[0], r[1], r[2], r[3], b.x - cx, b.y, r[2], r[3]); }
+  for (const b of CITY) { const r = SP[b.n]; if (b.x - cx < SW && b.x + r[2] - cx > 0) ctx.drawImage(b.n === 'halte' ? IM.decor : DECOR, r[0], r[1], r[2], r[3], b.x - cx, b.y, r[2], r[3]); }
   ctx.drawImage(IM.plat, cx, 0, SW, WH - SHIFT, 0, SHIFT, SW, WH - SHIFT);
-  for (const o of S.obs) if (o.x - cx > -50 && o.x - cx < SW + 10) spr(o.t, o.x - cx, o.y);
+  for (const o of S.obs) if (o.x - cx > -50 && o.x - cx < SW + 10) { if (o.pass || o.hit) spr(o.t, o.x - cx, o.y); else ctx.drawImage(RING[o.t], Math.round(o.x - cx) - 1, Math.round(o.y) - 1); }
+  if (S.mode === 'play' || S.mode === 'demo') for (const [x, y, up] of ahead(cx)) sign(x - cx, y, up);
   for (const p of S.parts) { ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x - cx), Math.round(p.y), 2, 2); }
   const inPit = S.gaps.find(q => S.py > q.top && S.px > q.x0 - 8 && S.px < q.x1 + 8);
   if (inPit) {   // once he drops below the sidewalk he is inside the drain, not in front of the ground
@@ -617,8 +654,8 @@ function debugInfo() {   // #debug: camera size, tracker state and the detector'
 /* ---------- boot ---------- */
 fit();
 reset('demo');
-window.__state = () => ({ mode: S.mode, px: S.px, py: S.py, lives: S.lives, passed: S.passed, total: TOTAL, toast: S.toast && S.toast.title, ground: S.ground, sh: SH, audio: AC ? AC.state : 'none', music: !!mus });
-Promise.all(Object.values(IM).map(i => i.decode().catch(() => {}))).then(() => { solidSky(); requestAnimationFrame(loop); });
+window.__state = () => ({ mode: S.mode, px: S.px, py: S.py, lives: S.lives, passed: S.passed, total: TOTAL, toast: S.toast && S.toast.tag, ground: S.ground, sh: SH, audio: AC ? AC.state : 'none', music: !!mus });
+Promise.all(Object.values(IM).map(i => i.decode().catch(() => {}))).then(() => { prepare(); requestAnimationFrame(loop); });
 startCam();
 }
 </script>

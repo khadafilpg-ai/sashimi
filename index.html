@@ -335,22 +335,23 @@ async function startCam() {
   if (nocam || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { camState = 'none'; if (nocam) initFace(); return; }
   camState = 'asking';
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    const portrait = innerHeight > innerWidth;
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: portrait ? 960 : 1280 }, height: { ideal: portrait ? 1280 : 720 } }, audio: false });
     camv.srcObject = s; camv.hidden = false;
     await camv.play().catch(() => {});
     bg.hidden = true; fill.hidden = false; camState = 'on';
     layoutCam(); initFace();
   } catch (e) { camState = 'denied'; }
 }
-function layoutCam() {   // laptop webcam: wider view in a band above the sidewalk; phone camera: fill the screen
+function layoutCam() {   // show the whole camera image, never cropped or zoomed; a soft blurred copy fills the rest
   const W = stage.clientWidth, H = stage.clientHeight, vw = camv.videoWidth, vh = camv.videoHeight;
   if (!vw || !vh || !W || !H) return;
-  let w, h, cy;
-  if (vw > vh) { h = H * .44; w = h * vw / vh; if (w < W) { w = W; h = w * vh / vw; } cy = H * .40; }
-  else { const k = Math.max(W / vw, H / vh); w = vw * k; h = vh * k; cy = H / 2; }
-  Object.assign(camv.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: (cy - h / 2) + 'px' });
+  const k = Math.min(W / vw, H / vh), w = vw * k, h = vh * k;
+  const top = Math.max(0, Math.min(H - h, H * (vw > vh ? .40 : .45) - h / 2));
+  Object.assign(camv.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: top + 'px' });
 }
 camv.addEventListener('loadedmetadata', layoutCam);
+camv.addEventListener('resize', layoutCam);
 addEventListener('resize', layoutCam);
 function updateFill(now) {   // tiny, darkened copy of the camera stretched behind it: a soft blurred backdrop
   if (camState !== 'on' || camv.readyState < 2 || now - lastFill < 120) return;

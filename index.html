@@ -74,17 +74,17 @@ let camState = 'off', camRetry = false;
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const img = s => { const i = new Image(); i.src = s; return i; };
 const IM = { atlas: img(D.img.atlas), plat: img(D.img.plat), decor: img(D.img.decor), sky: img(D.img.sky) };
-function placeholder() {   // stand-in for the camera when it is off: wall, floor and a person, with nothing that reads as a building
+function placeholder(title, ...lines) {   // stand-in for the camera when it is off: wall, floor and a person, plus what to do about it
   const c = document.createElement('canvas'); c.width = 540; c.height = 960; const x = c.getContext('2d');
   x.fillStyle = '#dedad1'; x.fillRect(0, 0, 540, 352);
   x.fillStyle = '#c4bbb2'; x.fillRect(0, 352, 540, 608);
   x.fillStyle = '#958e96'; x.beginPath(); x.ellipse(270, 330, 118, 163, 0, 0, Math.PI * 2); x.fill();
   x.fillStyle = '#827a85'; x.beginPath(); if (x.roundRect) x.roundRect(46, 476, 448, 600, 120); else x.rect(46, 476, 448, 600); x.fill();
-  x.fillStyle = '#efe9ef'; x.textAlign = 'center'; x.font = '26px system-ui, sans-serif'; x.fillText('AREA KAMERA', 270, 334);
-  x.font = '19px system-ui, sans-serif'; x.fillText('(wajah pengguna)', 270, 362);
-  return c.toDataURL('image/jpeg', .85);
+  x.imageSmoothingEnabled = false;   // the game's own pixel lettering
+  x.drawImage(glyphs(title, '#f4f1ea'), 270 - tw(title) * 2, 292, tw(title) * 4, 20);
+  lines.forEach((l, i) => x.drawImage(glyphs(l, '#e4dde6'), 270 - Math.round(tw(l) * 1.5), 328 + i * 22, tw(l) * 3, 15));
+  return c.toDataURL('image/png');
 }
-bg.src = placeholder();
 
 /* ---------- level, adjusted for this layout ---------- */
 const MOVE = { beton: -40, kantong_biru: -40 };   // keeps every hazard at least ~0.4 s of tap window, kerbs included
@@ -121,9 +121,21 @@ function fillRow(a, b, top, first) {   // a busy street: as many designed buildi
   }
   row(names, a, b, top);
 }
+const KEEPOUT = OBS.filter(o => R[o.t][3] > 10).map(o => [o.x - 8, o.x + R[o.t][2] + 8]);   // nothing is built right behind a standing obstacle
+function spans(a, b) {   // the stretches of a sidewalk piece that are free to build on
+  let out = [[a, b]];
+  for (const [k0, k1] of KEEPOUT) out = out.flatMap(([s0, s1]) => k1 <= s0 || k0 >= s1 ? [[s0, s1]] : [[s0, Math.max(s0, k0)], [Math.min(s1, k1), s1]].filter(([p, q]) => q - p > 0));
+  return out;
+}
 SEGS.forEach((s, i) => {
-  if (i < SEGS.length - 1) return fillRow(s[0], s[1], s[2], FIRST[i]);
-  fillRow(s[0], HALTE_X - 50, s[2]);
+  const last = i === SEGS.length - 1;
+  let first = FIRST[i];
+  for (const [a, b] of spans(s[0], last ? HALTE_X - 50 : s[1])) {
+    if (b - a < 36) continue;
+    const f = first && SP[first[0]][2] + 8 <= b - a ? first : null; if (f) first = null;
+    fillRow(a, b, s[2], f);
+  }
+  if (!last) return;
   CITY.push({ n: 'gerobak', x: HALTE_X - 48, y: s[2] - SP.gerobak[3] + 1 }, { n: 'halte', x: HALTE_X, y: s[2] - SP.halte[3] + 1 });
   row(['semak'], HALTE_X + SP.halte[2], s[1], s[2]);
 });
@@ -197,6 +209,7 @@ const SFX = {
   respawn() { tone(523, 784, .1, 'triangle', .06); tone(784, 1047, .12, 'triangle', .06, .1); },
   over() { [392, 330, 262, 196].forEach((f, i) => tone(f, f * .97, .22, 'square', .05, .3 + i * .18)); },
   win() { [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, f, i === 5 ? .45 : .11, 'square', .05, i * .11)); tone(262, 262, .6, 'triangle', .08, .55); tone(392, 392, .6, 'triangle', .05, .55); },
+  cup() { [1319, 1568, 2093].forEach((f, i) => tone(f, f, .14, 'square', .06, i * .08)); tone(2637, 2637, .35, 'triangle', .06, .26); },
 };
 function sfx(n) { if (live()) try { SFX[n](); } catch (e) {} }
 
@@ -289,7 +302,16 @@ function update(dt) {
   for (const p of S.parts) { p.t -= dt; p.vy += 300 * dt; p.x += p.vx * dt; p.y += p.vy * dt; }
   S.parts = S.parts.filter(p => p.t > 0);
   S.shake = Math.max(0, S.shake - dt);
-  if (S.mode === 'win' || S.mode === 'over') { S.anim += dt; return; }
+  if (S.mode === 'win' || S.mode === 'over') {   // the round is over but gravity is not: land, don't float
+    S.anim += dt; S.land = Math.max(0, S.land - dt);
+    if (!S.ground && S.py < WH + 40) {
+      S.vy += GRAV * dt; let ny = S.py + S.vy * dt; const g = groundAt(S.px);
+      if (S.vy >= 0 && S.py <= g + .5 && ny >= g) { ny = g; S.vy = 0; S.ground = true; S.land = .12; burst(S.px, g, 5, ['#d8d2c6', '#b8b0a4']); sfx('land'); }
+      S.py = ny;
+    }
+    if (S.mode === 'win' && !S.cup && S.t - S.endT > .45) { S.cup = true; burst(L.halte, 128, 18, ['#ffe17a', '#f2b632', '#fff8d6'], 60, 70); sfx('cup'); }
+    return;
+  }
   const play = S.mode === 'play';
   if (S.mode === 'demo' || window.__auto) autopilot();
   S.inv = Math.max(0, S.inv - dt); S.land = Math.max(0, S.land - dt); S.slow = Math.max(0, S.slow - dt); S.bumpT = Math.max(0, S.bumpT - dt);
@@ -362,7 +384,7 @@ function update(dt) {
 function drawPlayer(cam) {
   if (S.inv > 0 && S.mode === 'play' && Math.floor(S.inv * 12) % 2 === 0) return;
   let n, dy = 0;
-  if (S.mode === 'win' || S.mode === 'over') n = 'diam' + Math.floor(S.t * 5) % 5;
+  if ((S.mode === 'win' || S.mode === 'over') && S.ground) n = 'diam' + Math.floor(S.t * 5) % 5;
   else if (!S.ground) { const k = S.vy < -110 ? 1 : S.vy > 110 ? 3 : 2; n = 'lompat' + k; dy = -L.jumpDy[k]; }
   else if (S.land > 0) n = 'lompat4';
   else { const run = S.speed * (S.slow > 0 ? .55 : 1) >= 70; n = (run ? 'lari' : 'jalan') + Math.floor(S.anim * S.speed / (run ? 6 : 5)) % 6; }
@@ -372,10 +394,8 @@ let SKY = null, DECOR = null;
 const RING = {};
 function prepare() {   // once the pictures are decoded
   solidSky();
-  const tint = (im, col) => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const x = c.getContext('2d'); x.drawImage(im, 0, 0); x.globalCompositeOperation = 'source-atop'; x.fillStyle = col; x.fillRect(0, 0, c.width, c.height); return c; };
-  DECOR = tint(IM.decor, 'rgba(214,224,238,.34)');   // the city steps back a little...
-  SKY = tint(SKY, 'rgba(214,224,238,.3)');
-  for (const t of new Set(OBS.map(o => o.t))) {     // ...and every obstacle gets a white rim, so the two never melt together
+  DECOR = IM.decor;   // the city in its own colours
+  for (const t of new Set(OBS.map(o => o.t))) {     // every obstacle gets a white rim, so it never melts into what is behind it
     const r = R[t], s = document.createElement('canvas'); s.width = r[2]; s.height = r[3];
     const sx = s.getContext('2d'); sx.drawImage(IM.atlas, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#ffffff'; sx.fillRect(0, 0, r[2], r[3]);
     const c = document.createElement('canvas'); c.width = r[2] + 2; c.height = r[3] + 2; const x = c.getContext('2d');
@@ -464,7 +484,7 @@ function startScreen() {
   const y = OY + 265;   // the MULAI button and one hint, centred in the ground band
   spr('mulai', (SW - R.mulai[2]) >> 1, y);
   if (face.ready) badge('= LOMPAT', 90, y + 30, 'dark', (x, yy) => faceIcon(x, yy, true));
-  else badge(camState === 'asking' ? 'IZINKAN KAMERA' : camState === 'on' && !face.err ? 'MEMUAT WAJAH...' : 'KETUK = LOMPAT', 90, y + 30, 'dark');
+  else badge(camState === 'asking' ? 'IZINKAN KAMERA' : camState === 'denied' ? 'KAMERA DIBLOKIR' : camState === 'on' && !face.err ? 'MEMUAT WAJAH...' : 'KETUK = LOMPAT', 90, y + 30, camState === 'denied' ? 'hit' : 'dark');
 }
 function toastBox() {
   const T = S.toast, n = T.lines.length, h = 23 + n * 7 - 2, age = 2.6 - T.t;   // a word on a badge, one or two short lines under it
@@ -473,6 +493,22 @@ function toastBox() {
   badge(T.tag, 90, y, T.kind);
   T.lines.forEach((l, i) => text(l, 90, y + 23 + i * 7, '#ffffff', 'c'));
   ctx.globalAlpha = 1;
+}
+const TROPHY = ['....OOOOOOOOOOOOO....', '....OLLLLLLLLLLLO....', 'OOOOOHLYYYYYYYDDOOOOO', 'OYYOOHLYYYYYYYDDOOEEO', 'OYOOOHLYYYSYYYDDOO.EO', 'OYO.OHLYYSSSYYDDO..EO',
+  'OYOOOHLYYYSYYYDDOOOEO', '.OYOOLLYYYYYYYDDOOEO.', '..OOOLYYYYYYYYDDOOO..', '....OOLYYYYYYYDOO....', '.....OOLYYYYYDDO.....', '......OOLYYYDDO......', '........OOYDOO.......',
+  '.........OYDO........', '.........OYDO........', '........OLYYDO.......', '......OOLYYYDDOO.....', '.....OOOOOOOOOOOO....', '.....ObbbbbbbbbBO....', '.....ObBBPPPPPBBO....', '.....ObBBBBBBBBBO....', '.....OOOOOOOOOOOO....'];
+const TPAL = { O: '#1b1626', Y: '#f2b632', L: '#ffe17a', H: '#fff8d6', D: '#c47a12', E: '#96580e', B: '#4a345c', b: '#685080', P: '#f2b632', S: '#fff8d6' };
+let CUP = null;
+function trophy() {   // the reward: a pixel trophy pops up over the bus stop (1x, 3x, then 2x), then floats there sparkling
+  if (!CUP) { CUP = document.createElement('canvas'); CUP.width = 21; CUP.height = 22; const x = CUP.getContext('2d'); TROPHY.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (TPAL[r[i]]) { x.fillStyle = TPAL[r[i]]; x.fillRect(i, j, 1, 1); } }); }
+  const t = S.t - S.endT; if (t < .37) return;
+  const k = t < .45 ? 1 : t < .53 ? 3 : 2, w = CUP.width * k, h = CUP.height * k, cx = Math.round(Math.max(0, Math.min(L.W - SW, S.camX)));
+  const x = Math.round(L.halte - cx - w / 2), y = OY + 150 - h + (RM || k !== 2 ? 0 : Math.round(Math.sin(t * 3) * 2));
+  ctx.drawImage(CUP, x, y, w, h);
+  if (k === 2) for (let i = 0; i < 4; i++) if (RM || Math.floor(t * 5 + i * 1.7) % 3 === 0) {
+    const sx = x + [-6, w + 4, -3, w + 1][i], sy = y + [10, 6, h - 12, h - 20][i];
+    ctx.fillStyle = '#fff8d6'; ctx.fillRect(sx, sy - 2, 1, 5); ctx.fillRect(sx - 2, sy, 5, 1);
+  }
 }
 function endCard() {
   const win = S.mode === 'win', cx = Math.max(0, Math.min(L.W - SW, Math.round(S.camX)));
@@ -504,6 +540,7 @@ function draw() {
   ctx.restore();
   if (S.mode === 'demo') startScreen(); else hud();
   if (S.toast && S.mode === 'play') toastBox();
+  if (S.mode === 'win') trophy();
   if (S.mode === 'win' || S.mode === 'over') endCard();
   if (DEBUG) debugInfo();
 }
@@ -561,7 +598,7 @@ const PHONE = matchMedia('(pointer: coarse)').matches, DEBUG = location.hash ===
 const upright = () => PHONE && innerHeight > innerWidth;   // phone held upright: its camera picture is upright, whatever size it reports
 async function startCam() {
   const nocam = location.hash === '#nocam';
-  if (nocam || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { camState = 'none'; if (nocam) initFace(); return; }
+  if (nocam || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { camState = 'none'; bg.src = placeholder('TANPA KAMERA', 'BUKA LINK DI', 'CHROME / SAFARI HP'); if (nocam) initFace(); return; }
   camState = 'asking';
   try {
     const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: PHONE ? 960 : 720 } }, audio: false });
@@ -569,15 +606,15 @@ async function startCam() {
     await camv.play().catch(() => {});
     bg.hidden = true; fill.hidden = false; camState = 'on';
     layoutCam(); initFace();
-  } catch (e) { camState = 'denied'; }
+  } catch (e) { camState = 'denied'; bg.src = placeholder('KAMERA DIBLOKIR', 'BUKA LINK DI', 'CHROME / SAFARI HP'); }
 }
 function layoutCam() {   // phone: the camera fills the screen like a camera app; laptop: the whole webcam picture, uncropped
   fit();
   if (upright()) { Object.assign(camv.style, { width: '100%', height: '100%', left: '0px', top: '0px' }); return; }
   const W = stage.clientWidth, H = stage.clientHeight, vw = camv.videoWidth, vh = camv.videoHeight;
   if (!vw || !vh || !W || !H) return;
-  const k = Math.min(W / vw, H / vh), w = vw * k, h = vh * k;
-  const top = Math.max(0, Math.min(H - h, H * (vw > vh ? .38 : .45) - h / 2));
+  const k = Math.max(W / vw, .72 * H / vh), w = vw * k, h = vh * k;   // picture about 3/4 of the screen tall, sides cropped like a phone filter
+  const top = Math.max(0, Math.min(H - h, H * .38 - h / 2));
   Object.assign(camv.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: top + 'px' });
 }
 camv.addEventListener('loadedmetadata', layoutCam);
@@ -653,6 +690,7 @@ function debugInfo() {   // #debug: camera size, tracker state and the detector'
 
 /* ---------- boot ---------- */
 fit();
+bg.src = placeholder('AREA KAMERA', '(WAJAH PENGGUNA)');
 reset('demo');
 window.__state = () => ({ mode: S.mode, px: S.px, py: S.py, lives: S.lives, passed: S.passed, total: TOTAL, toast: S.toast && S.toast.tag, ground: S.ground, sh: SH, audio: AC ? AC.state : 'none', music: !!mus });
 Promise.all(Object.values(IM).map(i => i.decode().catch(() => {}))).then(() => { prepare(); requestAnimationFrame(loop); });

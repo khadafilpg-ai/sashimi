@@ -73,7 +73,8 @@ const face = { ready: false, err: false, seen: false, jaw: 0, open: false, lastT
 let camState = 'off', camRetry = false;
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const img = s => { const i = new Image(); i.src = s; return i; };
-const IM = { atlas: img(D.img.atlas), plat: img(D.img.plat), decor: img(D.img.decor), sky: img(D.img.sky) };
+const FACE_SRC = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAAAYCAYAAAB9VvY1AAAC7ElEQVR42u2bv2vbQBTH32kQxmTIEDwkYOImpKW00KEUurWDPLXQrdAh/0HwLjoW7yZToZPpkrmd5CEdMoUMnUIwzg8MDkWUEEIIxYs7nbgcp/ulk+zc3QODbN27z32f3j3r9ANAwdYaWzMTbXTN8+3jB7IdrjW2ZrV6yAXQbUwEw/Pt5iMRvFYP4d/dFAAAavUQACD7Thu9H/tO0iHSFe/5dvMRL+txh0UND0g2EDbw91dW4e3fS9hfWYXX4wvn9MvyUV7Wk7ax/iLbPr34zYXx2srMRhv4325TAIAsAfG2K/pV+IgHx52JoKLBkP68IHi+e3zEy/yyjBUEm/hk1SO3XdGvwg+qhuNzC3KFZBufTDbWd9v1q/AD8FaK4aSjk88btQipOvtZqyPPd5cvrIA/Pr8R/i7TRtc8324+2lh/NpOBv//yS9hxXhvyd13xnm8nP/cv2MTsyRuczF/AvPl436DbLsSN4kTIcDn+zAQk4TiAqgeC5UcPIi8AtvJ/vtyFrx+eO6ufxQ8m6RCR9/ZYmX8+PlTOeJYP2Te+FrTo/EG3rVUFab/lT7vMa2E8fhQnhSrwoNvOEqFI/E0Zix/QDcgBY2s1XynDWD5RnHAFLiI/ihPmmGQqAOn3fSg+wDQfJ5DuBKB9VfVjfzqRZbSz/Fh8fx2wInt3tAO99mPlJFY9+CZ8ySRmbZv0u3crrugJt0pwWLeCPN89flYBJ+kQycyWP0dXWvt44h8Kf+kghaWDVHv/Q9ffuA6E/MZ1oMRnPo7V296Ep08eaa108uz45Aw6/ZHU40AyfDpYojGY5OcdKN4YytCvco64qPoD1kzo9EdwfHKmvNIrKl6Vv9cMYa8ZzoXfmt5k/Nb0pnI+mXyiylUG/3x8eO+jy0eip2J725sAAFIVkYYCAHT6I6WncVX4vApcNl9UgavQP8/4R3GSTf6P46m2fqT6lhOvPONMp2cUGHwTy/MXh08XAB0+Mv1qXlHBnu8W/z8n4G4JStcPUgAAAABJRU5ErkJggg==';   // Raka's head from his front view: calm, mouth open, hit, out of lives, happy
+const IM = { atlas: img(D.img.atlas), plat: img(D.img.plat), decor: img(D.img.decor), sky: img(D.img.sky), faces: img(FACE_SRC) };
 function placeholder(title, ...lines) {   // stand-in for the camera when it is off: wall, floor and a person, plus what to do about it
   const c = document.createElement('canvas'); c.width = 540; c.height = 960; const x = c.getContext('2d');
   x.fillStyle = '#dedad1'; x.fillRect(0, 0, 540, 352);
@@ -458,10 +459,10 @@ function panel(x, y, w, h, edge) {   // one panel style for every message: ink f
   ctx.fillRect(x + 2, y, w - 4, 1); ctx.fillRect(x + 2, y + h - 1, w - 4, 1); ctx.fillRect(x, y + 2, 1, h - 4); ctx.fillRect(x + w - 1, y + 2, 1, h - 4);
   ctx.fillRect(x + 1, y + 1, 1, 1); ctx.fillRect(x + w - 2, y + 1, 1, 1); ctx.fillRect(x + 1, y + h - 2, 1, 1); ctx.fillRect(x + w - 2, y + h - 2, 1, 1);
 }
-function hud() {   // one slim bar at the very top: lives, distance to the bus stop, face status
+function hud() {   // one slim bar at the very top: Raka's face, lives, distance to the bus stop
   ctx.fillStyle = 'rgba(20,16,30,.5)'; ctx.fillRect(4, 3, SW - 8, 17); ctx.fillRect(3, 4, SW - 6, 15);
-  for (let i = 0; i < 3; i++) spr(i < S.lives ? 'hati' : 'hati0', 7 + i * 13, 7);
-  const bx = 52, bw = 86, by = 9, f = Math.round(bw * Math.min(1, S.px / L.halte));
+  for (let i = 0; i < 3; i++) spr(i < S.lives ? 'hati' : 'hati0', 40 + i * 13, 7);
+  const bx = 84, bw = 78, by = 9, f = Math.round(bw * Math.min(1, S.px / L.halte));
   ctx.fillStyle = '#1b1626'; ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
   ctx.fillStyle = '#3a3346'; ctx.fillRect(bx, by, bw, 5);
   ctx.fillStyle = '#e6a826'; ctx.fillRect(bx, by, f, 5);
@@ -472,7 +473,13 @@ function hud() {   // one slim bar at the very top: lives, distance to the bus s
   ctx.fillStyle = '#f4f1ea'; ctx.fillRect(fx, 6, 1, 10);
   ctx.fillStyle = '#e2443a'; ctx.fillRect(fx + 1, 6, 5, 3);
   const m = hudMood(), j = m === 'hurt' && !RM ? S.hurt : 0;   // when hit the face jumps and shakes, as if in a panic
-  faceIcon(SW - 23 + (j ? (Math.floor(S.t * 30) % 2 ? 1 : -1) : 0), 5 - (j ? Math.round(Math.abs(Math.sin(j * 14)) * 3) : 0), m);
+  portrait(4 + (j ? (Math.floor(S.t * 30) % 2 ? 1 : -1) : 0), 3 - (j ? Math.round(Math.abs(Math.sin(j * 14)) * 4) : 0) + (m === 'win' && !RM ? Math.round(Math.sin(S.t * 4)) : 0), m);
+}
+const FACES = ['calm', 'open', 'hurt', 'dead', 'win'];
+function portrait(x, y, mood) {   // Raka's face; a little "?" when the camera has lost the player's face
+  const i = Math.max(0, FACES.indexOf(mood));
+  ctx.drawImage(IM.faces, i * 32, 0, 32, 24, x, y, 32, 24);
+  if (mood === 'q') { ctx.fillStyle = '#1b1626'; ctx.fillRect(x + 25, y - 2, 9, 10); ctx.fillStyle = '#f4f1ea'; ctx.fillRect(x + 26, y - 1, 7, 8); ctx.drawImage(glyphs('?', '#1b1626'), x + 28, y + 1); }
 }
 const MOOD = { calm: '#f4f1ea', smile: '#f4f1ea', open: '#8ee07a', q: '#8a8494', hurt: '#ff9a8a', dead: '#b8b0c0', win: '#ffe17a' };
 function hudMood() {   // what the face in the health bar shows: the game first, then the camera tracking
